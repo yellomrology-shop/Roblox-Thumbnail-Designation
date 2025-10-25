@@ -1,0 +1,231 @@
+<!--
+Roblox Thumbnail Shop - Single-file starter (HTML + client JS).
+INSTRUCTIONS:
+- Replace PAYPAL_CLIENT_ID with your real PayPal client ID.
+- Implement server endpoints /create-order and /capture-order as shown in the Node.js example further down.
+- Host the server securely (HTTPS).
+- Configure PayPal webhooks on your PayPal dashboard and verify them on the server.
+- Use an email provider (SendGrid, Mailgun, SMTP) to deliver thumbnails and send receipts.
+- This file is a starting front-end. See the Node.js sample below for backend.
+-->
+
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Roblox Thumbnail Shop</title>
+  <style>
+    body{font-family:Inter,system-ui,Segoe UI,Roboto,Arial;margin:0;background:#0f172a;color:#e6eef8}
+    .container{max-width:920px;margin:40px auto;padding:24px;background:#0b1220;border-radius:12px;box-shadow:0 10px 30px rgba(2,6,23,.6)}
+    h1{margin:0 0 12px;font-size:28px}
+    label{display:block;margin:12px 0 6px;font-size:14px}
+    input,select,textarea{width:100%;padding:10px;border-radius:8px;border:1px solid rgba(255,255,255,.06);background:#071029;color:inherit}
+    .row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+    .small{font-size:13px;color:#9fb0d3}
+    .card{background:#071029;padding:16px;border-radius:10px;margin-top:12px}
+    #paypal-button-container{margin-top:16px}
+    .note{font-size:13px;color:#9fb0d3;margin-top:8px}
+    button[type=submit]{padding:10px 14px;border-radius:8px;border:none;background:#0ea5a4;color:#03201f;cursor:pointer}
+    footer{font-size:12px;color:#89a3c6;margin-top:18px}
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Roblox Thumbnail Shop</h1>
+    <p class="small">Order a custom thumbnail for your Roblox username. Pay with PayPal. We'll email your finished thumbnail to the address you provide.</p>
+
+    <form id="order-form">
+      <label for="username">Roblox username</label>
+      <input id="username" name="username" required placeholder="e.g. Player123" />
+
+      <label for="email">Your email (we'll send the thumbnail here)</label>
+      <input id="email" name="email" type="email" required placeholder="you@example.com" />
+
+      <label for="style">Thumbnail style / notes</label>
+      <textarea id="style" name="style" rows="4" placeholder="Describe pose, colors, background, text... (optional)"></textarea>
+
+      <div class="row">
+        <div>
+          <label for="package">Package</label>
+          <select id="package" name="package">
+            <option value="basic" data-price="5.00">Basic — $5 (single character, simple background)</option>
+            <option value="standard" data-price="10.00">Standard — $10 (character + text, nicer bg)</option>
+            <option value="premium" data-price="18.00">Premium — $18 (complex composition, effects)</option>
+          </select>
+          <div class="small note">Price will be charged via PayPal. You pay any PayPal fees.</div>
+        </div>
+        <div>
+          <label for="rush">Rush (optional)</label>
+          <select id="rush" name="rush">
+            <option value="none" data-extra="0.00">No rush</option>
+            <option value="24h" data-extra="8.00">24h turnaround (+$8)</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="card">
+        <strong>Order summary</strong>
+        <p id="summary" class="small">Select package to see total.</p>
+      </div>
+
+      <div id="paypal-button-container"></div>
+
+      <div id="result" class="note" role="status" aria-live="polite"></div>
+    </form>
+
+    <footer>
+      By placing an order you agree to our <a href="#" style="color:#78b2ff">terms</a> and <a href="#" style="color:#78b2ff">privacy policy</a>.
+    </footer>
+  </div>
+
+  <!-- PayPal SDK (replace CLIENT_ID) -->
+  <script src="https://www.paypal.com/sdk/js?client-id=AaTDk7-HP4-WHqUkmkO1aLW3QOqXQlgOGLJwSZNewMLT4h0tom8SNka2pFASfcobNuJIKg-dOw24Lp1W&currency=USD"></script>
+
+  <script>
+    // Simple client-side logic for order summary and PayPal integration.
+    const packageSelect = document.getElementById('package');
+    const rushSelect = document.getElementById('rush');
+    const summary = document.getElementById('summary');
+    const result = document.getElementById('result');
+
+    function formatUSD(v){return '$'+Number(v).toFixed(2)}
+    function getPrice(){
+      const pkgPrice = Number(packageSelect.selectedOptions[0].dataset.price || 0);
+      const rushExtra = Number(rushSelect.selectedOptions[0].dataset.extra || 0);
+      return (pkgPrice + rushExtra).toFixed(2);
+    }
+
+    function updateSummary(){
+      summary.textContent = `Package: ${packageSelect.value} — Total: ${formatUSD(getPrice())}`;
+    }
+    packageSelect.addEventListener('change', updateSummary);
+    rushSelect.addEventListener('change', updateSummary);
+    updateSummary();
+
+    // PayPal Buttons — client-only capture is not recommended in production.
+    // Recommended: implement /create-order and /capture-order on your server and call them here.
+
+    paypal.Buttons({
+      style:{layout:'vertical',color:'blue',shape:'rect',label:'paypal'},
+   createOrder: function (data, actions) {
+  // Simple client-only order (for sandbox testing)
+  const username = document.getElementById('username').value;
+  const email = document.getElementById('email').value;
+
+  if (!username || !email) {
+    result.textContent = 'Please provide username and email before paying.';
+    // Just stop — no reject() needed
+    return Promise.reject(new Error("Missing username or email"));
+  }
+
+  // Create a simple PayPal order without a backend
+  return actions.order.create({
+    purchase_units: [
+      {
+        amount: { value: getPrice() } // Uses your existing price calculator
+      }
+    ]
+  });
+},
+
+      onApprove: function(data, actions){
+        // Capture payment on the server
+        return fetch('/capture-order', {
+          method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({orderID:data.orderID})
+        }).then(res=>res.json()).then(info=>{
+          if(info && info.status==='COMPLETED'){
+            result.innerHTML = 'Payment complete! We received your order — check your email for details.';
+          } else {
+            result.textContent = 'Payment processed but verification failed. Contact support.';
+          }
+        }).catch(err=>{
+          console.error(err); result.textContent = 'Error capturing payment.';
+        });
+      },
+      onError: function(err){
+        console.error(err); result.textContent = 'PayPal error: '+err.message;
+      }
+    }).render('#paypal-button-container');
+  </script>
+
+  <!--
+  -------------------------------
+  Sample backend (Node.js / Express) — put on your server
+  -------------------------------
+
+  // server.js (example)
+  const express = require('express');
+  const fetch = require('node-fetch');
+  const bodyParser = require('body-parser');
+  const nodemailer = require('nodemailer');
+
+  const app = express();
+  app.use(bodyParser.json());
+
+  // Load from environment
+  const PAYPAL_CLIENT = process.env.PAYPAL_CLIENT_ID;
+  const PAYPAL_SECRET = process.env.PAYPAL_SECRET;
+  const PAYPAL_BASE = 'https://api-m.paypal.com'; // or sandbox: https://api-m.sandbox.paypal.com
+
+  // Create order (server-side for security)
+  app.post('/create-order', async (req,res)=>{
+    const {username,email,package:pkg,rush,notes,amount} = req.body;
+    // validate input, store pending order in DB with status "PENDING"
+    // call PayPal to create order
+    const tokenRes = await fetch(`${PAYPAL_BASE}/v1/oauth2/token`,{method:'POST',headers:{'Authorization':'Basic '+Buffer.from(PAYPAL_CLIENT+':'+PAYPAL_SECRET).toString('base64'),'Content-Type':'application/x-www-form-urlencoded'},body:'grant_type=client_credentials'});
+    const token = await tokenRes.json();
+    const orderRes = await fetch(`${PAYPAL_BASE}/v2/checkout/orders`,{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+token.access_token},body:JSON.stringify({intent:'CAPTURE',purchase_units:[{amount:{currency_code:'USD',value:amount}}]})});
+    const order = await orderRes.json();
+    // Save order.id with your DB and the customer details
+    res.json({orderID: order.id});
+  });
+
+  // Capture order
+  app.post('/capture-order', async (req,res)=>{
+    const {orderID} = req.body;
+    // call PayPal to capture
+    const tokenRes = await fetch(`${PAYPAL_BASE}/v1/oauth2/token`,{method:'POST',headers:{'Authorization':'Basic '+Buffer.from(PAYPAL_CLIENT+':'+PAYPAL_SECRET).toString('base64'),'Content-Type':'application/x-www-form-urlencoded'},body:'grant_type=client_credentials'});
+    const token = await tokenRes.json();
+    const captureRes = await fetch(`${PAYPAL_BASE}/v2/checkout/orders/${orderID}/capture`,{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+token.access_token}});
+    const capture = await captureRes.json();
+    // Verify capture.status === 'COMPLETED', update DB to COMPLETED and store payer info
+    // Send the customer a confirmation email using nodemailer or SendGrid
+    res.json({status: 'COMPLETED', capture});
+  });
+
+  app.listen(3000, ()=>console.log('Server running'));
+
+  -->
+
+  <!--
+  Quick checklist / notes:
+  1) Use HTTPS everywhere.
+  2) Never put PayPal secret in client-side JS. Use server calls.
+  3) Verify payments server-side and only mark order COMPLETE after PayPal confirms.
+  4) Store orders in DB (orders: id, username, email, package, rush, notes, price, paypal_order_id, status, created_at, completed_at).
+  5) Use an email service (SendGrid, Mailgun) to send thumbnails; avoid sending attachments through your mail server if possible — host files on secure storage (S3/Cloud Storage) and send signed links.
+  6) Add Terms, Refund policy, and Contact info. Make clear allowed content for thumbnails (no hate, harassment etc.).
+  7) Consider automated delivery: when you finish a thumbnail, upload it and send email with link.
+
+  Recommended tech stack:
+  - Frontend: static site (this file) hosted on Vercel/Netlify or GitHub Pages.
+  - Backend: Node.js + Express or Python + Flask/FastAPI.
+  - Database: PostgreSQL or SQLite (for very small scale), or Firebase.
+  - Storage: S3 / DigitalOcean Spaces for thumbnails.
+  - Email: SendGrid or Mailgun.
+
+  Security & legal:
+  - PCI: Using PayPal Checkout minimizes PCI burden but follow PayPal guidance.
+  - Privacy: collect only needed data (email and username). Put a link to privacy policy.
+  - Age: Roblox users may be minors — do not intentionally target minors with money requests; include parental guidance if needed and follow platform rules.
+
+  Pricing & fees:
+  - Show prices including or excluding fees clearly.
+
+  -------------------------------
+  End of starter file
+  -------------------------------
+  -->
+</body>
+</html>
